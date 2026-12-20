@@ -84,8 +84,19 @@ const QUOTA_PER_USER_DAY = 40;   // koliko AI analiza jedan korisnik smije dnevn
 const QUOTA_GLOBAL_DAY   = 1200; // ukupni dnevni strop za sve korisnike
 
 // Primarni model + lakši fallback ako je primarni preopterećen ("high demand" / 503)
-const MODEL_PRIMARY  = "gemini-2.5-flash";
-const MODEL_FALLBACK = "gemini-2.5-flash-lite";
+// (gemini-2.5-flash je ugašen 1.12.2026. - Google ga sam preusmjerava na 3.5-flash-lite)
+// Test 20.12.2026. (besplatni tier): 3.8-flash 4-115 s (503 + čekanje u redu), 3.6-flash 2-18 s, 3.5-flash-lite 0,4-1,9 s.
+// Zato je glavni flash-lite; 3.6 je rezerva kad je lite preopterećen. Kad se uključi billing, ponovno testirati 3.6/3.8 kao glavni.
+const MODEL_PRIMARY  = "gemini-3.5-flash-lite";
+const MODEL_FALLBACK = "gemini-3.6-flash";
+
+// Gemini 3+: nema više temperature ni thinkingBudget; razmišljanje se zadaje s thinkingLevel.
+// 3.8-flash podržava low/medium/high ("minimal" vraća grešku) -> "low" = brzo i jeftino.
+// Flash-lite ne dobiva thinkingConfig (koristi zadano ponašanje modela).
+const MODEL_THINKING = {
+  "gemini-3.8-flash": { thinkingLevel: "low" },
+  "gemini-3.6-flash": { thinkingLevel: "low" }
+};
 
 function checkQuota_(username) {
   const lock = LockService.getScriptLock();
@@ -181,18 +192,19 @@ function analyzeWithGemini(params) {
   const requestBody = {
     contents: [{ parts: parts }],
     generationConfig: {
-      temperature: 0.7,
-      responseMimeType: "application/json",
-      thinkingConfig: { thinkingBudget: 0 }
+      responseMimeType: "application/json"
     }
   };
 
   // 1) primarni model (s "repair" pokušajem ako JSON dođe neispravan)
-  // 2) ako je primarni preopterećen ("high demand" / 503), probaj lakši fallback model
+  // 2) ako je primarni preopterećen ("high demand" / 503), ODMAH lakši fallback model
+  //    (primarni ima samo 1 pokušaj - ponavljanje na preopterećenom modelu zna visjeti i do 2 min)
   try {
-    return runModel_(requestBody, MODEL_PRIMARY);
+    return runModel_(requestBody, MODEL_PRIMARY, 1);
   } catch (e1) {
-    if (String(e1).indexOf("AI_OVERLOAD") !== -1) {
+    // Fallback i na "Gemini Error" (npr. 400 - novi model odbije neki parametar), da korisnik ne ostane bez skena
+    if (String(e1).indexOf("AI_OVERLOAD") !== -1 || String(e1).indexOf("Gemini Error") !== -1) {
+      console.warn("Primarni model pao (" + MODEL_PRIMARY + "): " + e1 + " -> fallback " + MODEL_FALLBACK);
       return runModel_(requestBody, MODEL_FALLBACK);
     }
     throw e1;
@@ -200,9 +212,9 @@ function analyzeWithGemini(params) {
 }
 
 // Poziv jednog modela + jedan "repair" pokušaj ako JSON dođe neispravan
-function runModel_(requestBody, model) {
+function runModel_(requestBody, model, maxAttempts) {
   try {
-    return callGemini_(requestBody, model);
+    return callGemini_(requestBody, model, maxAttempts);
   } catch (e) {
     if (String(e).indexOf("AI_BADJSON") === -1) throw e;
     var parts = requestBody.contents[0].parts;
@@ -210,19 +222,23 @@ function runModel_(requestBody, model) {
     if (!hasReminder) {
       parts.push({ text: "PODSJETNIK: Vrati ISKLJUČIVO čisti, validan JSON objekt kako je opisano. Bez markdowna, bez komentara, bez ičega izvan JSON-a." });
     }
-    return callGemini_(requestBody, model);
+    return callGemini_(requestBody, model, maxAttempts);
   }
 }
 
 // Jedan poziv na Gemini s internim retryjem na PROLAZNE greške (503/500/overload) + robusna obrada
-function callGemini_(requestBody, model) {
+function callGemini_(requestBody, model, maxAttempts) {
   const apiKey = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY");
   if (!apiKey) throw new Error("Nedostaje GEMINI_API_KEY.");
 
   model = model || MODEL_PRIMARY;
+
+  // Postavke razmišljanja ovise o modelu -> radimo na kopiji da original ostane čist za fallback
+  requestBody = JSON.parse(JSON.stringify(requestBody));
+  if (MODEL_THINKING[model]) requestBody.generationConfig.thinkingConfig = MODEL_THINKING[model];
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey;
 
-  const backoffs = [0, 1200, 2500, 4500]; // ms pauze prije svakog pokušaja
+  const backoffs = [0, 1200, 2500, 4500].slice(0, maxAttempts || 4); // ms pauze prije svakog pokušaja
   let lastErr = null;
 
   for (let attempt = 0; attempt < backoffs.length; attempt++) {
@@ -255,6 +271,7 @@ function callGemini_(requestBody, model) {
     // Prolazne greške (Googleov kapacitet) -> ponovi
     if (code === 503 || code === 500 || /overload|unavailable|try again|internal error/i.test(errMsg)) {
       lastErr = new Error("AI_OVERLOAD: " + errMsg);
+      console.log("Retry " + model + " pokušaj " + (attempt + 1) + ": HTTP " + code + " " + errMsg.slice(0, 120));
       continue;
     }
 
@@ -371,4 +388,24 @@ function deleteMealLog(id, username) {
     }
   }
   return false;
+}
+
+// ==========================================
+// TEST: u Apps Script editoru odaberi "testGeminiModels" i klikni Run, pa pogledaj Execution log.
+// Za svaki model ispiše OK + trajanje ili grešku. Ne troši korisničku kvotu.
+// ==========================================
+function testGeminiModels() {
+  ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"].forEach(function (model) {
+    const body = {
+      contents: [{ parts: [{ text: 'Vrati JSON {"items":[{"name":"banana","estimatedWeightG":120}]} za: "jedna banana"' }] }],
+      generationConfig: { responseMimeType: "application/json" }
+    };
+    const t0 = Date.now();
+    try {
+      const res = callGemini_(body, model, 1); // 1 pokušaj, kao primarni u produkciji
+      console.log("OK  " + model + "  (" + (Date.now() - t0) + " ms): " + JSON.stringify(res).slice(0, 200));
+    } catch (e) {
+      console.log("GREŠKA  " + model + ": " + e);
+    }
+  });
 }
