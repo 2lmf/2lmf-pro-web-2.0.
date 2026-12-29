@@ -1185,14 +1185,6 @@
                     <h4>PVC temelji</h4>
                     <p>BSL folija sustav</p>
                 </div>
-                <div class="system-card" data-system="polymer">
-                    <h4>Polimercement</h4>
-                    <p>Aquamat Elastic</p>
-                </div>
-                <div class="system-card" data-system="liquid-rubber">
-                    <h4>Poliuretan, tekuća guma</h4>
-                    <p>Isoflex PU 500</p>
-                </div>
             </div>
             <div class="hydro-input-row">
                 <div class="step-card">
@@ -1533,7 +1525,7 @@
                 pvc_krov: "2112", pvc_temelji: "2111",
                 geo_200: "2124", geo_300: "2125",
                 fimizol: "2131", ruby: "2118", diamond_baza: "2132", diamond_gray: "2117",
-                pu_primer: "2129", pu_500: "2130", aqua: "2128", cepasta: "2123"
+                cepasta: "2123"
             }
         };
 
@@ -1702,10 +1694,6 @@
                 // --- KEMIJA I OSTALO ---
                 chemicals: {
                     insta_stik: { price: 10.293750000000001, sku: "2010", name: "Dow Insta Stik, za pištolj" },
-                    ak20: { price: 0.44999999999999996, sku: "2122", name: "Isomat AK 20" },
-                    aquamat_elastic: { price: 1.9500000000000002, sku: "2128", name: "Isomat Aquamat Elastic sivi, 35kg (A+B komp)" },
-                    pu_primer: { price: 12.025, sku: "2129", name: "Isomat PU pimer, 5kg" },
-                    isoflex_pu500: { price: 7.6375, sku: "2130", name: "Isomat: Isoflex PU500, bijeli, (poliuretan)" },
                     fimizol: { price: 21.9375, sku: "2131", name: "FIMIZOL, 9L, bitumenski premaz" }
                 },
 
@@ -2787,8 +2775,6 @@
                 if (n.includes('pvc') && n.includes('lim'))                               return 'assets/tpo lim.jpg';
                 if (n.includes('tpo') && n.includes('lim'))                               return 'assets/tpo lim.jpg';
                 if (n.includes('flag') || n.includes('tpo') || n.includes('bsl'))        return 'assets/kat-flag-tpo.png';
-                if (n.includes('isoflex') || n.includes('pu 500') || n.includes('pu500')) return 'assets/kat-isoflex.png';
-                if (n.includes('aquamat'))                                                 return 'assets/kat-aquamat.jpg';
                 if (n.includes('bentoshield') || n.includes('bentonit'))                  return 'assets/kat-bentoshield.png';
                 if (n.includes('čepasta') || n.includes('cepasta'))                       return 'assets/čepasta folija.jpg';
                 return null;
@@ -2961,9 +2947,7 @@
                     items.push({ name: window.getPremiumName(xpsSku, `XPS ${c.xps}cm`), qty: a * 1.05, unit: "m2", price: getPrice(xpsSku), sku: xpsSku });
                 }
                 items.push({ name: window.getPremiumName(h.skuMap.cepasta, "Čepasta folija"), qty: a * 1.15, unit: "m2", price: getPrice('cepasta'), sku: h.skuMap.cepasta });
-            } else if (c.system === "liquid-rubber") {
-                items.push({ name: window.getPremiumName(h.skuMap.pu_primer, "PU primer 100"), qty: a * 0.2, unit: "kg", price: getPrice('pu_primer'), sku: h.skuMap.pu_primer }, { name: window.getPremiumName(h.skuMap.pu_500, "Isoflex PU 500 premaz"), qty: a * 1.5, unit: "kg", price: getPrice('pu_500'), sku: h.skuMap.pu_500 });
-            } else if (c.system === "polymer") { items.push({ name: window.getPremiumName(h.skuMap.aqua, "Aquamat Elastic"), qty: a * 3.5, unit: "kg", price: getPrice('aqua'), sku: h.skuMap.aqua }); }
+            }
             window.updateGlobalCart(items.map(i => {
                 const total = Math.round(i.qty * (i.price || 0) * 100) / 100;
                 return { ...i, total };
@@ -2994,10 +2978,6 @@
                 layers.push({ name: "Beton", class: "layer-concrete" }, { name: "Geotekstil", class: b }, { name: "PVC folija", class: b }, { name: "Geotekstil", class: b });
                 layers.push({ name: "XPS izolacija", class: c.xps > 0 ? "layer-blue-shine" : "layer-transparent" });
                 layers.push({ name: "Čepasta folija", class: b });
-            } else if (c.system === "liquid-rubber") {
-                layers.push({ name: "Beton", class: "layer-concrete" }, { name: "PU primer", class: b }, { name: "Isoflex PU 500 premaz", class: b });
-            } else if (c.system === "polymer") {
-                layers.push({ name: "Beton", class: "layer-concrete" }, { name: "Aquamat Elastic", class: b });
             }
 
             layers.forEach((l, i) => { const d = document.createElement('div'); d.className = `layer-box ${l.class}`; d.textContent = l.name; stage.appendChild(d); setTimeout(() => d.classList.add('active'), i * 80); });
